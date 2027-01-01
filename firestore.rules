@@ -1,31 +1,52 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() {
-      return request.auth != null;
-    }
-
+    function signedIn() { return request.auth != null; }
+    function staffPath(uid) { return /databases/$(database)/documents/staff/$(uid); }
     function activeStaff() {
       return signedIn()
-        && exists(/databases/$(database)/documents/staff/$(request.auth.uid))
-        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.active == true;
+        && exists(staffPath(request.auth.uid))
+        && get(staffPath(request.auth.uid)).data.active == true;
     }
+    function role() { return get(staffPath(request.auth.uid)).data.role; }
+    function isAdminOrWarden() { return activeStaff() && role() in ['admin', 'warden']; }
+    function isAdmin() { return activeStaff() && role() == 'admin'; }
 
-    // Staff records are provisioned by the administrator in Firebase Console.
-    // A signed-in user may read only their own authorization record.
+    // Staff profiles are provisioned out-of-band in Firebase Console/Admin SDK.
     match /staff/{uid} {
-      allow read: if signedIn() && request.auth.uid == uid;
-      allow create, update, delete: if false;
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
     }
 
-    // Shared gate-station data: only active staff may access it.
-    match /hostelSystem/{documentId} {
-      allow read, write: if activeStaff() && documentId == 'main';
+    // Resident and visitor records: gate staff can read; elevated staff can manage.
+    match /residents/{id} {
+      allow read: if activeStaff();
+      allow create, update: if isAdminOrWarden();
+      allow delete: if isAdmin();
+    }
+    match /visitors/{id} {
+      allow read: if activeStaff();
+      allow create: if activeStaff();
+      allow update: if activeStaff()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['approval','inside','banned','name','identity','phone','hostId','purpose','visitDate']);
+      allow delete: if isAdminOrWarden();
     }
 
-    // Deny all unspecified access.
-    match /{document=**} {
-      allow read, write: if false;
+    // Gate events are append-only. No staff can rewrite or erase an audit event.
+    match /gateEvents/{eventId} {
+      allow read: if activeStaff();
+      allow create: if activeStaff()
+        && request.resource.data.operatorUid == request.auth.uid;
+      allow update, delete: if false;
     }
+
+    match /hostelConfig/{documentId} {
+      allow read: if activeStaff() && documentId == 'main';
+      allow create, update: if isAdminOrWarden() && documentId == 'main';
+      allow delete: if isAdmin() && documentId == 'main';
+    }
+
+    match /{document=**} { allow read, write: if false; }
   }
 }
