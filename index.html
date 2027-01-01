@@ -192,7 +192,7 @@ function enterPresentationDemo(){
   try{
    const restored=JSON.parse(saved);
    if(restored&&Array.isArray(restored.residents)&&Array.isArray(restored.visitors)&&Array.isArray(restored.logs)){
-    db={...structuredClone(defaults),...restored,settings:{...defaults.settings,...(restored.settings||{})}};
+    db={...structuredClone(defaults),...restored,settings:{...defaults.settings,...(restored.settings||{})}};db.residents=db.residents.map(r=>({...r,biometricEnrolled:!!r.biometricEnrolled}));
     document.getElementById('authScreen').style.display='none';document.getElementById('appShell').style.display='grid';
     document.querySelectorAll('.navbtn').forEach(b=>b.style.display='');
     page('dashboard');toast('Saved demo records restored on this device.');return;
