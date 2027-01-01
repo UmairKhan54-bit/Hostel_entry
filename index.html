@@ -19,7 +19,7 @@
  .navbtn{flex:0 0 auto;white-space:nowrap;padding:10px 12px;font-size:12px;min-height:40px}
  .navbtn.active{box-shadow:inset 0 -3px #6aa1ff}
  .main{width:100%;min-width:0}
- .topbar{height:auto;min-height:54px;padding:8px 12px;gap:8px;position:sticky;top:0;z-index:6}
+ .topbar{height:auto;min-height:54px;padding:8px 12px;gap:8px;position:relative;top:auto;z-index:1}
  aside{top:0}
  .crumb{font-size:14px;min-width:0}
  .topright{gap:7px;font-size:11px}
@@ -86,31 +86,11 @@ const defaults={
  residents:[], visitors:[], logs:[], nextLog:1
 };
 let db=load();
-function load(){try{let d=JSON.parse(localStorage.getItem(STORE));if(d&&d.residents&&d.visitors&&d.logs)return d}catch(e){}return structuredClone(defaults)}
-let staffProfile=null, staffRole='admin', cloudBaseline=null, cloudUnsubs=[], demoMode=true;
-// Public presentation build: local-only mode. No Firebase SDK, authentication, or cloud writes.
-const auth={currentUser:null,signOut:async()=>{}};
-const cloud=null;
-const appDataRef=null;
-const cloudCollections={residents:'residents',visitors:'visitors',logs:'gateEvents'};
-function cloneData(x){return JSON.parse(JSON.stringify(x))}
-function save(){localStorage.setItem(STORE,JSON.stringify(db));if(auth.currentUser&&cloudReady){clearTimeout(saveTimer);saveTimer=setTimeout(()=>syncCloud().catch(e=>toast('Cloud save failed: '+e.message)),500)}}
-async function syncCloud(){
- if(!auth.currentUser||!cloudReady)return;
- const current={residents:db.residents,visitors:db.visitors,logs:db.logs};
- const baseline=cloudBaseline||{residents:[],visitors:[],logs:[]};
- const ops=[];
- for(const key of Object.keys(cloudCollections)){
-  const col=cloud.collection(cloudCollections[key]), before=new Map((baseline[key]||[]).map(x=>[x.id,JSON.stringify(x)])), after=new Map((current[key]||[]).map(x=>[x.id,JSON.stringify(x)]));
-  for(const [id,value] of after){if(before.get(id)!==value)ops.push({ref:col.doc(id),value:current[key].find(x=>x.id===id),key,id})}
-  if(key!=='logs')for(const id of before.keys())if(!after.has(id))ops.push({ref:col.doc(id),delete:true,key,id});
- }
- const cfgRef=cloud.collection('hostelConfig').doc('main');
- const cfg=JSON.stringify(db.settings);
- if(!cloudBaseline||cloudBaseline.settings!==cfg)ops.push({ref:cfgRef,value:db.settings,key:'settings',id:'main'});
- for(let i=0;i<ops.length;i+=400){const batch=cloud.batch();for(const op of ops.slice(i,i+400)){if(op.delete)batch.delete(op.ref);else batch.set(op.ref,op.value)}await batch.commit()}
- cloudBaseline={residents:cloneData(db.residents),visitors:cloneData(db.visitors),logs:cloneData(db.logs),settings:cfg};
-}
+function load(){try{let d=JSON.parse(localStorage.getItem(STORE));if(d&&Array.isArray(d.residents)&&Array.isArray(d.visitors)&&Array.isArray(d.logs))return {...structuredClone(defaults),...d,settings:{...defaults.settings,...(d.settings||{})}}}catch(e){}return structuredClone(defaults)}
+let staffProfile=null, staffRole='admin', demoMode=true;
+// Presentation build: local-only demo. No Firebase authentication or cloud synchronization.
+const auth={currentUser:null};
+function save(){localStorage.setItem(STORE,JSON.stringify(db))}
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function timeNow(){return new Date().toLocaleString([], {dateStyle:'medium',timeStyle:'short'})}
 function localISODate(){let d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
@@ -120,7 +100,7 @@ function page(p){document.querySelectorAll('.navbtn').forEach(b=>b.classList.tog
 document.querySelectorAll('.navbtn').forEach(b=>b.onclick=()=>page(b.dataset.page));
 function heading(title,sub,button=''){return '<div class="heading"><div><h1>'+title+'</h1><div class="sub">'+sub+'</div></div>'+button+'</div>'}
 function dashboard(){
-let today=new Date().toISOString().slice(0,10),todayLogs=db.logs.filter(x=>x.time.slice(0,10)===today),insideR=db.residents.filter(x=>x.inside).length,insideV=db.visitors.filter(x=>x.inside).length,pending=db.visitors.filter(x=>x.approval==='Pending').length,denied=todayLogs.filter(x=>x.verdict==='DENY').length;
+let today=localISODate(),todayLogs=db.logs.filter(x=>x.time.slice(0,10)===today),insideR=db.residents.filter(x=>x.inside).length,insideV=db.visitors.filter(x=>x.inside).length,pending=db.visitors.filter(x=>x.approval==='Pending').length,denied=todayLogs.filter(x=>x.verdict==='DENY').length;
 document.getElementById('content').innerHTML=heading('Hostel operations','Live overview of residents, visitors and gate activity.','<button class="btn primary" onclick="page(&quot;gate&quot;)">＋ New gate check</button>')+
 '<div class="cards"><div class="card metric"><div><div class="label">Registered residents</div><strong>'+db.residents.length+'</strong></div><div class="ico">⌂</div></div><div class="card metric"><div><div class="label">Currently inside</div><strong>'+(insideR+insideV)+'</strong></div><div class="ico">↗</div></div><div class="card metric"><div><div class="label">Visitors awaiting approval</div><strong>'+pending+'</strong></div><div class="ico">♙</div></div><div class="card metric"><div><div class="label">Denied today</div><strong>'+denied+'</strong></div><div class="ico">⛨</div></div></div>'+
 '<div class="grid2"><section class="card"><div class="cardhead"><h2>Recent gate activity</h2><button class="btn small" onclick="page(&quot;logs&quot;)">View register →</button></div>'+logsTable(db.logs.slice().reverse().slice(0,7))+'</section><section class="card"><div class="cardhead"><h2>People currently inside</h2><span class="badge b-blue">'+(insideR+insideV)+' present</span></div>'+insideTable()+'</section></div>'+
@@ -194,7 +174,7 @@ function filterTable(q,id){let t=document.getElementById(id);if(!t)return;let te
 function exportCSV(){let rows=[['Event ID','Timestamp','Person Type','Person ID','Name','Action','Verdict','Reason','Override'],...db.logs.map(x=>[x.id,x.time,x.personType,x.personId,x.name,x.action,x.verdict,x.reason,x.override?'YES':'NO'])];let csv=rows.map(r=>r.map(x=>'"'+String(x??'').replace(/"/g,'""')+'"').join(',')).join('\\r\\n');download('hostel-entry-register.csv',csv,'text/csv');}
 function download(name,data,type){let a=document.createElement('a'),url=URL.createObjectURL(new Blob([data],{type}));a.href=url;a.download=name;a.click();URL.revokeObjectURL(url)}
 function rulesPage(){let rr=[['R1','BAN','DENY','Banned person is never admitted.'],['R2','¬ID','DENY','Identity document is not verified.'],['R3','¬R ∧ ¬V','DENY','Person is neither a registered resident nor a visitor.'],['R4','R ∧ V','NEEDS REVIEW','Conflicting identity classification.'],['R5','V ∧ ¬HST','DENY','Visitor host approval is rejected.'],['R6','V ∧ ¬VIS','DENY','Visitor is outside visiting hours.'],['R7','V ∧ CRD','DENY','Crowded entrance blocks visitor admission.'],['R8','R ∧ ¬CUR','NEEDS REVIEW','Resident arrives after curfew; warden review required.'],['R9','¬HLT','NEEDS REVIEW','Safety check failed.'],['R10','R ∧ ¬V ∧ ID ∧ ¬BAN ∧ CUR ∧ HLT','ALLOW','Verified active resident, before curfew and safe.'],['R11','V ∧ ¬R ∧ ID ∧ ¬BAN ∧ HST ∧ VIS ∧ ¬CRD ∧ HLT','ALLOW','Verified visitor, approved by host, during hours and safe.']];document.getElementById('content').innerHTML=heading('Entry decision rules','The gate desk applies these propositional rules automatically.')+'<div class="blueinfo">Decision precedence: <b>DENY → NEEDS REVIEW → ALLOW</b>. Unknown facts are not treated as permission. The system logs the triggered rules for each decision.</div><section class="card"><div class="cardhead"><h2>Active knowledge base · 11 rules</h2><span class="badge b-blue">Propositional logic</span></div>'+rr.map(r=>'<div class="ruleline"><b style="color:var(--blue)">'+r[0]+'</b><div><div class="mono">'+r[1]+'</div><div class="muted">'+r[3]+'</div></div>'+badge(r[2])+'</div>').join('')+'</section><section class="card" style="margin-top:16px"><h2 style="font-size:15px">Gate variables</h2><p class="muted">R resident · V visitor · ID identity verified · BAN banned · CUR within curfew · HST host approved · VIS visiting hours · CRD crowded · HLT safety passed.</p></section>'}
-function settingsPage(){document.getElementById('content').innerHTML=heading('Settings & backup','Configure hostel timings and protect your local records.')+'<div class="grid2"><section class="card"><div class="cardhead"><h2>Hostel gate policy</h2></div><div class="formgrid"><div class="field full"><label>Hostel name</label><input id="sName" value="'+esc(db.settings.hostelName)+'"></div><div class="field"><label>Visiting hours start</label><input type="time" id="sStart" value="'+esc(db.settings.visStart)+'"></div><div class="field"><label>Visiting hours end</label><input type="time" id="sEnd" value="'+esc(db.settings.visEnd)+'"></div><div class="field"><label>Resident curfew</label><input type="time" id="sCurfew" value="'+esc(db.settings.curfew)+'"></div><div class="field"><label>CO₂ crowd threshold (ppm)</label><input type="number" id="sCrowd" value="'+esc(db.settings.crowdLimit)+'" min="400" max="5000"></div></div><button class="btn primary" style="margin-top:16px" onclick="saveSettings()">Save policy</button><div class="notice">These are demonstration policy settings. Confirm actual hostel rules with administration before operational use.</div></section><section class="card"><div class="cardhead"><h2>Data backup</h2></div><p class="muted">Resident, visitor, policy and gate event records are stored in shared Firebase Cloud Firestore.</p><div class="actions"><button class="btn primary" onclick="backup()">Export data backup (JSON)</button><span class="smallnote">Restore is disabled in cloud mode to protect the immutable gate audit trail.</span></div><hr style="border:0;border-top:1px solid var(--line);margin:22px 0"><h3 style="font-size:14px">Data recovery</h3><p class="muted">Production reset is disabled. Contact an administrator for a reviewed recovery procedure.</p><button class="btn danger" onclick="resetData()">Reset local data</button><div class="notice">Cloud mode: authorized staff share records through Firestore. Do not store full CNIC/passport numbers, identity document scans or sensitive medical information.</div></section></div>'}
+function settingsPage(){document.getElementById('content').innerHTML=heading('Settings & backup','Configure demonstration timings and protect records saved in this browser.')+'<div class="grid2"><section class="card"><div class="cardhead"><h2>Hostel gate policy</h2></div><div class="formgrid"><div class="field full"><label>Hostel name</label><input id="sName" value="'+esc(db.settings.hostelName)+'"></div><div class="field"><label>Visiting hours start</label><input type="time" id="sStart" value="'+esc(db.settings.visStart)+'"></div><div class="field"><label>Visiting hours end</label><input type="time" id="sEnd" value="'+esc(db.settings.visEnd)+'"></div><div class="field"><label>Resident curfew</label><input type="time" id="sCurfew" value="'+esc(db.settings.curfew)+'"></div><div class="field"><label>CO₂ crowd threshold (ppm)</label><input type="number" id="sCrowd" value="'+esc(db.settings.crowdLimit)+'" min="400" max="5000"></div></div><button class="btn primary" style="margin-top:16px" onclick="saveSettings()">Save policy</button><div class="notice">Demonstration policy only. Confirm actual hostel rules with administration before operational use.</div></section><section class="card"><div class="cardhead"><h2>Data backup</h2></div><p class="muted">Resident, visitor, policy and gate event records are saved locally in this browser on this device.</p><div class="actions"><button class="btn primary" onclick="backup()">Export data backup (JSON)</button><span class="smallnote">Keep exported backups safely. Browser data can be cleared by device settings.</span></div><hr style="border:0;border-top:1px solid var(--line);margin:22px 0"><h3 style="font-size:14px">Data recovery</h3><p class="muted">This presentation build does not provide cloud restore or multi-device synchronization.</p><button class="btn danger" onclick="resetData()">Reset local data</button><div class="notice">Demo mode only: do not enter real personal data, full CNIC/passport numbers, document scans or sensitive medical information.</div></section></div>'}
 function saveSettings(){if(!['admin','warden'].includes(staffRole)){toast('Only a warden or administrator can change gate policy.');return}db.settings={...db.settings,hostelName:document.getElementById('sName').value.trim()||'Hostel',visStart:document.getElementById('sStart').value,visEnd:document.getElementById('sEnd').value,curfew:document.getElementById('sCurfew').value,crowdLimit:Number(document.getElementById('sCrowd').value)||1000};save();toast('Gate policy saved.');settingsPage()}
 function backup(){download('hostel-gate-backup-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(db,null,2),'application/json')}
 function restoreBackup(e){toast('Cloud restore is disabled. Contact the administrator for a reviewed recovery procedure.')}
@@ -204,8 +184,20 @@ function closeModal(){document.getElementById('modalroot').innerHTML=''}
 document.getElementById('clock').textContent=timeNow();setInterval(()=>document.getElementById('clock').textContent=timeNow(),30000);
 function showAuth(message=''){document.getElementById('appShell').style.display='none';document.getElementById('authScreen').style.display='grid';document.getElementById('authError').textContent=message;document.getElementById('authError').classList.toggle('hidden',!message)}
 function enterPresentationDemo(){
- demoMode=true;cloudReady=false;staffRole='admin';staffProfile={displayName:'Presentation Demo',role:'admin'};
- const now=new Date(),today=localISODate(),stamp=(mins)=>new Date(Date.now()-mins*60000).toISOString();
+ demoMode=true;staffRole='admin';staffProfile={displayName:'Presentation Demo',role:'admin'};
+ const saved=localStorage.getItem(STORE);
+ if(saved){
+  try{
+   const restored=JSON.parse(saved);
+   if(restored&&Array.isArray(restored.residents)&&Array.isArray(restored.visitors)&&Array.isArray(restored.logs)){
+    db={...structuredClone(defaults),...restored,settings:{...defaults.settings,...(restored.settings||{})}};
+    document.getElementById('authScreen').style.display='none';document.getElementById('appShell').style.display='grid';
+    document.querySelectorAll('.navbtn').forEach(b=>b.style.display='');
+    page('dashboard');toast('Saved demo records restored on this device.');return;
+   }
+  }catch(error){console.warn('Saved demo data could not be read; loading sample data.',error)}
+ }
+ const today=localISODate(),stamp=(mins)=>new Date(Date.now()-mins*60000).toISOString();
  db={settings:{hostelName:'North Campus Hostel',visStart:'08:00',visEnd:'21:00',curfew:'22:00',crowdLimit:1000},
  residents:[
   {id:'R-1001',name:'Ahmed Khan',room:'A-12',phone:'0300-0000001',status:'Active',banned:false,inside:true},
@@ -221,13 +213,12 @@ function enterPresentationDemo(){
   {id:'DEMO-2',time:stamp(25),personType:'Visitor',personId:'V-2001',name:'Bilal Ahmed',action:'DENIED',verdict:'DENY',reason:'Identity document was not verified.',operator:'Demo Gate Operator',role:'gate'},
   {id:'DEMO-3',time:stamp(8),personType:'Resident',personId:'R-1002',name:'Sara Ali',action:'EXIT',verdict:'ALLOW',reason:'Resident exit recorded.',operator:'Demo Gate Operator',role:'gate'}
  ],nextLog:4};
- localStorage.setItem(STORE,JSON.stringify(db));
+ save();
  document.getElementById('authScreen').style.display='none';document.getElementById('appShell').style.display='grid';
  document.querySelectorAll('.navbtn').forEach(b=>b.style.display='');
- page('dashboard');toast('Presentation demo loaded. Sample data only.');
+ page('dashboard');toast('Presentation demo loaded. Sample records only.');
 }
-
-function signOutStaff(){enterPresentationDemo();toast('Demo data reset.');}
+function signOutStaff(){if(!confirm('Reset all locally saved demo records and reload the sample data?'))return;localStorage.removeItem(STORE);db=structuredClone(defaults);enterPresentationDemo();toast('Demo data reset to sample records.');}
 
 // Start the app directly. If rendering fails, show a visible diagnostic instead of a blank/old screen.
 try{enterPresentationDemo()}catch(error){
