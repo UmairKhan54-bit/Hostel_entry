@@ -108,38 +108,66 @@ document.getElementById('content').innerHTML=heading('Hostel operations','Live o
 }
 function logsTable(rows){if(!rows.length)return '<div class="empty">No gate events recorded yet.</div>';return '<div class="tablewrap"><table><thead><tr><th>Time</th><th>Name / ID</th><th>Action</th><th>Decision</th><th>Reason</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(new Date(x.time).toLocaleString())+'</td><td><b>'+esc(x.name)+'</b><br><span class="muted">'+esc(x.personId)+'</span></td><td>'+badge(x.action)+'</td><td>'+badge(x.verdict)+'</td><td>'+esc(x.reason)+'</td></tr>').join('')+'</tbody></table></div>'}
 function insideTable(){let rows=[...db.residents.filter(x=>x.inside).map(x=>({...x,type:'Resident'})),...db.visitors.filter(x=>x.inside).map(x=>({...x,type:'Visitor'}))];if(!rows.length)return '<div class="empty">Nobody is currently marked inside.</div>';return '<div class="tablewrap"><table><thead><tr><th>Person</th><th>Type / room</th><th>Action</th></tr></thead><tbody>'+rows.map(x=>'<tr><td><b>'+esc(x.name)+'</b><br><span class="muted">'+esc(x.id)+'</span></td><td>'+x.type+' · '+esc(x.room||x.hostId||'—')+'</td><td><button class="btn small" onclick="checkout(&quot;'+x.type+'&quot;,&quot;'+x.id+'&quot;)">Check out</button></td></tr>').join('')+'</tbody></table></div>'}
+let biometricScanning=false;
 function biometricPage(){
  const enrolled=db.residents.filter(r=>r.biometricEnrolled).length;
  const opts=db.residents.filter(r=>r.biometricEnrolled).map(r=>'<option value="'+esc(r.id)+'">'+esc(r.name)+' · '+esc(r.id)+' · '+(r.inside?'INSIDE — scan to exit':'OUTSIDE — scan to enter')+'</option>').join('');
  const ready=db.residents.map(r=>'<tr><td><b>'+esc(r.name)+'</b><br><span class="muted">'+esc(r.id)+'</span></td><td>'+esc(r.room)+'</td><td>'+badge(r.inside?'Inside':'Outside')+'</td><td>'+badge(r.biometricEnrolled?'Enrolled':'Not enrolled')+'</td><td><button class="btn small '+(r.biometricEnrolled?'danger':'primary')+'" onclick="toggleBiometricEnrollment(&quot;'+esc(r.id)+'&quot;)">'+(r.biometricEnrolled?'Remove enrollment':'Enroll fingerprint')+'</button></td></tr>').join('');
  const recent=db.logs.filter(x=>String(x.reason||'').toLowerCase().includes('biometric')).slice().reverse().slice(0,8);
- document.getElementById('content').innerHTML=heading('Biometric gate terminal','Enroll students, simulate fingerprint matching, and automatically record entry or exit.')+
+ document.getElementById('content').innerHTML=heading('Live biometric simulator','Interactive fingerprint scan, identity matching, access decision and automatic entry / exit tracking.')+
+ '<style>@keyframes bioPulse{0%{transform:scale(.88);opacity:.25}50%{transform:scale(1.08);opacity:.8}100%{transform:scale(.88);opacity:.25}}@keyframes bioSweep{0%{top:12%}100%{top:86%}}@keyframes bioSpin{to{transform:rotate(360deg)}}.bio-pad{position:relative;display:grid;place-items:center;width:156px;height:156px;margin:12px auto 18px;border:1px solid var(--line);border-radius:50%;background:radial-gradient(circle,rgba(49,130,206,.13),transparent 68%);overflow:hidden}.bio-pad:before{content:"";position:absolute;inset:9px;border:2px solid var(--blue);border-radius:50%;opacity:.3}.bio-pad.scanning:before{animation:bioPulse .8s infinite}.bio-print{font-size:70px;line-height:1;color:var(--blue);z-index:1}.bio-sweep{display:none;position:absolute;left:15%;right:15%;height:2px;background:#28b67a;box-shadow:0 0 12px #28b67a;z-index:2}.bio-pad.scanning .bio-sweep{display:block;animation:bioSweep 1s linear infinite}.bio-status{min-height:24px;font-weight:650}.bio-steps{display:flex;justify-content:center;gap:7px;flex-wrap:wrap;margin:12px 0}.bio-step{font-size:11px;border:1px solid var(--line);padding:5px 9px;border-radius:20px;color:var(--muted)}.bio-step.active{color:var(--blue);border-color:var(--blue);background:rgba(49,130,206,.08)}.bio-step.done{color:#159b68;border-color:#159b68}</style>'+
  '<div class="cards"><div class="card metric"><div><div class="label">Registered students</div><strong>'+db.residents.length+'</strong></div><div class="ico">♙</div></div><div class="card metric"><div><div class="label">Biometric enrolled</div><strong>'+enrolled+'</strong></div><div class="ico">◎</div></div><div class="card metric"><div><div class="label">Currently inside</div><strong>'+db.residents.filter(r=>r.inside).length+'</strong></div><div class="ico">↗</div></div><div class="card metric"><div><div class="label">Not enrolled</div><strong>'+(db.residents.length-enrolled)+'</strong></div><div class="ico">!</div></div></div>'+
- '<div class="grid2"><section class="card" style="text-align:center;padding:24px 18px"><div style="font-size:54px;line-height:1.3;color:var(--blue)">◎</div><h2 style="margin:8px 0">Fingerprint scanner station</h2><span class="badge b-amber">DEMO SCANNER · NO PHYSICAL DEVICE</span><p class="muted" style="max-width:480px;margin:14px auto">Select an enrolled student and simulate a fingerprint match. Entry is checked against hostel rules; if already inside, the next successful scan records an exit.</p><div class="field" style="text-align:left;max-width:420px;margin:18px auto"><label>Enrolled student</label><select id="bioResident">'+(opts||'<option value="">No enrolled students — enroll one below</option>')+'</select></div><button class="btn primary" style="min-height:48px;min-width:210px" onclick="simulateFingerprintScan()" '+(opts?'':'disabled')+'>◎ Scan fingerprint</button><div id="bioResult" style="margin-top:18px;text-align:left"></div><div class="smallnote" style="margin-top:12px">Every simulated scan creates an event in the entry register, including denied attempts.</div></section>'+
- '<section class="card"><div class="cardhead"><h2>Automatic entry / exit process</h2><span class="badge b-blue">Workflow</span></div><ol style="padding-left:20px;line-height:2;color:var(--muted)"><li>Enroll a student in the directory below.</li><li>Student scans at the hostel gate.</li><li>System matches the enrolled student record.</li><li>For entry, verify active status, ban status, curfew and safety rules.</li><li>If authorized, mark the student INSIDE and log the event.</li><li>When the same student scans while inside, record EXIT and update presence.</li></ol><div class="notice">This is a software simulation. A real fingerprint reader needs its exact model, SDK/API, a secure local gateway and device-side biometric matching. GitHub Pages cannot directly control an arbitrary USB/serial scanner.</div><p class="smallnote">Privacy: this demo stores only an enrollment flag, not fingerprint images or templates. Never upload raw biometric data.</p></section></div>'+
+ '<div class="grid2"><section class="card" style="text-align:center;padding:22px 18px"><div class="cardhead"><h2>Fingerprint scanner station</h2><span class="badge b-amber">SIMULATED DEVICE</span></div><div id="bioPad" class="bio-pad"><div class="bio-print">◎</div><div class="bio-sweep"></div></div><div id="bioStatus" class="bio-status" aria-live="polite">Scanner ready · Waiting for input</div><div class="bio-steps"><span id="bioStep1" class="bio-step">1 · Capture</span><span id="bioStep2" class="bio-step">2 · Match</span><span id="bioStep3" class="bio-step">3 · Access</span></div><div class="formgrid" style="text-align:left;max-width:460px;margin:12px auto"><div class="field full"><label>Student fingerprint profile</label><select id="bioResident">'+(opts||'<option value="">No enrolled students — enroll one below</option>')+'</select></div><div class="field full"><label>Simulation scenario</label><select id="bioScenario"><option value="valid">Valid enrolled fingerprint</option><option value="unknown">Unknown / unregistered fingerprint</option><option value="poor">Poor scan quality</option></select></div></div><button id="bioScanBtn" class="btn primary" style="min-height:48px;min-width:220px" onclick="runLiveBiometricScan()" '+(opts?'':'disabled')+'>◎ Start live scan</button><div id="bioResult" style="margin-top:16px;text-align:left" aria-live="polite"></div><div class="smallnote" style="margin-top:10px">The animated capture and matching sequence is a software simulation, not a reading from a physical fingerprint sensor.</div></section>'+
+ '<section class="card"><div class="cardhead"><h2>Live access monitor</h2><span class="badge b-blue">Rule engine connected</span></div><p class="muted">Each simulated scan runs through a visible three-stage process:</p><ol style="padding-left:20px;line-height:2;color:var(--muted)"><li><b>Capture:</b> animate a fingerprint acquisition.</li><li><b>Match:</b> compare the selected demo profile or simulate an unknown / low-quality scan.</li><li><b>Access:</b> evaluate resident status and hostel rules, then record entry or exit.</li></ol><div class="notice">A real fingerprint reader requires its exact model, SDK/API, a secure local gateway and device-side matching. GitHub Pages cannot directly control arbitrary USB/serial fingerprint hardware.</div><p class="smallnote">Privacy: this demo stores only a biometric enrollment flag, never fingerprint images or templates.</p><hr style="border:0;border-top:1px solid var(--line);margin:18px 0"><h3 style="font-size:14px">Current hostel presence</h3><div class="smallnote">Inside: <b>'+db.residents.filter(r=>r.inside).length+'</b> residents · Outside: <b>'+db.residents.filter(r=>!r.inside).length+'</b> residents</div><button class="btn" style="margin-top:12px" onclick="page(&quot;logs&quot;)">View full entry / exit register →</button></section></div>'+
  '<section class="card" style="margin-top:16px"><div class="cardhead"><h2>Student biometric enrollment</h2><span class="badge b-blue">'+enrolled+' / '+db.residents.length+' enrolled</span></div><div class="tablewrap"><table><thead><tr><th>Student</th><th>Room</th><th>Presence</th><th>Enrollment</th><th>Action</th></tr></thead><tbody>'+(ready||'<tr><td colspan="5" class="empty">Add residents first, then enroll them here.</td></tr>')+'</tbody></table></div></section>'+
  '<section class="card" style="margin-top:16px"><div class="cardhead"><h2>Recent biometric events</h2><button class="btn small" onclick="page(&quot;logs&quot;)">Open full register →</button></div>'+logsTable(recent)+'</section>';
 }
-function toggleBiometricEnrollment(id){
- const person=db.residents.find(r=>r.id===id);if(!person)return;
- if(person.biometricEnrolled){if(!confirm('Remove simulated fingerprint enrollment for '+person.name+'?'))return;person.biometricEnrolled=false;addLog('Resident',person,'BIOMETRIC ENROLLMENT REMOVED','REVIEW','Biometric enrollment removed by demo administrator.')}
- else{person.biometricEnrolled=true;addLog('Resident',person,'BIOMETRIC ENROLLED','ALLOW','Simulated biometric enrollment completed. No fingerprint template was captured or stored.')}
- save();biometricPage();toast(person.biometricEnrolled?'Student enrolled in biometric demo.':'Biometric enrollment removed.');
-}
-function simulateFingerprintScan(){
+function runLiveBiometricScan(){
+ if(biometricScanning)return;
  const id=document.getElementById('bioResident')?.value;
+ const scenario=document.getElementById('bioScenario')?.value||'valid';
  const person=db.residents.find(x=>x.id===id);
- if(!person||!person.biometricEnrolled){toast('Select an enrolled student first.');return}
- if(person.inside){
+ if(scenario==='valid'&&(!person||!person.biometricEnrolled)){toast('Select an enrolled student first.');return}
+ biometricScanning=true;
+ const btn=document.getElementById('bioScanBtn'),pad=document.getElementById('bioPad'),status=document.getElementById('bioStatus'),result=document.getElementById('bioResult');
+ if(btn){btn.disabled=true;btn.textContent='Scanning…'}
+ if(pad)pad.classList.add('scanning');
+ if(result)result.innerHTML='';
+ const stages=[['bioStep1','Capturing fingerprint…'],['bioStep2','Matching biometric profile…'],['bioStep3','Checking hostel access rules…']];
+ stages.forEach(([id])=>{const el=document.getElementById(id);if(el)el.className='bio-step'});
+ let stage=0;
+ const advance=()=>{
+  if(stage>0){const done=document.getElementById(stages[stage-1][0]);if(done)done.className='bio-step done'}
+  if(stage<stages.length){const [id,label]=stages[stage];const el=document.getElementById(id);if(el)el.className='bio-step active';if(status)status.textContent=label;stage++;setTimeout(advance,650);return}
+  finishLiveBiometricScan(person,scenario);
+ };
+ advance();
+}
+function finishLiveBiometricScan(person,scenario){
+ let title='',detail='',verdict='DENY';
+ if(scenario==='unknown'){
+  const ghost={id:'UNKNOWN-'+Date.now().toString(36),name:'Unregistered fingerprint'};
+  addLog('Unknown',ghost,'BIOMETRIC UNKNOWN','DENY','Biometric scan completed; no enrolled profile matched.');
+  title='IDENTITY NOT RECOGNIZED';detail='No enrolled student profile matched this scan. Access denied.';verdict='DENY';
+ }else if(scenario==='poor'){
+  const target=person||{id:'SCAN-QUALITY',name:'Unmatched scan'};
+  addLog('Resident',target,'BIOMETRIC SCAN FAILED','NEEDS REVIEW','Fingerprint capture quality was insufficient. Please clean sensor and retry.');
+  title='SCAN QUALITY TOO LOW';detail='No identity decision was made. Ask the student to retry or contact the gate operator.';verdict='NEEDS REVIEW';
+ }else if(!person||!person.biometricEnrolled){
+  title='PROFILE NOT ENROLLED';detail='This student does not have an enrolled demo profile.';verdict='DENY';
+ }else if(person.inside){
   person.inside=false;addLog('Resident',person,'BIOMETRIC EXIT','ALLOW','Simulated biometric identity match; exit recorded.');
-  toast('Biometric exit recorded.');
+  title='EXIT RECORDED';detail=person.name+' has been marked OUTSIDE.';verdict='ALLOW';
  }else{
   const facts={R:true,V:false,ID:true,BAN:!!person.banned||person.status!=='Active',CUR:clockWithin('00:00',db.settings.curfew),HST:null,VIS:null,CRD:false,HLT:true};
-  const decision=logic(facts);
-  if(decision.verdict==='ALLOW'){person.inside=true;addLog('Resident',person,'BIOMETRIC ENTRY','ALLOW','Simulated biometric identity match; '+decision.reason);toast('Biometric entry recorded.')}
-  else{addLog('Resident',person,'BIOMETRIC DENIED',decision.verdict,'Simulated biometric match; '+decision.reason);toast('Entry denied or requires staff review.')}
+  const decision=logic(facts);verdict=decision.verdict;
+  if(verdict==='ALLOW'){person.inside=true;addLog('Resident',person,'BIOMETRIC ENTRY','ALLOW','Simulated biometric identity match; '+decision.reason);title='ENTRY AUTHORIZED';detail=person.name+' has been marked INSIDE. '+decision.reason}
+  else{addLog('Resident',person,'BIOMETRIC DENIED',verdict,'Simulated biometric match; '+decision.reason);title=verdict;detail=decision.reason+' Presence was not changed.'}
  }
- save();biometricPage();
+ save();biometricScanning=false;biometricPage();
+ const status=document.getElementById('bioStatus');if(status)status.textContent='Scan complete · '+title;
+ const result=document.getElementById('bioResult');
+ if(result)result.innerHTML='<div class="notice" style="border-color:'+(verdict==='ALLOW'?'#159b68':verdict==='DENY'?'#d94b4b':'#d99b25')+'"><b>'+esc(title)+'</b><br>'+esc(detail)+'</div>';
 }
 
 function gatePage(){document.getElementById('content').innerHTML=heading('Gate desk','Identify the person, verify conditions, then record the decision.')+
