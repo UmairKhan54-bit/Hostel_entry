@@ -73,13 +73,11 @@
  .modal{max-height:82dvh}
 }
 </style></head><body>
-<div id="authScreen" class="modalback" style="display:none"><div class="modal" style="max-width:430px"><div class="brand" style="color:#17243a;padding:0;margin-bottom:18px">GATE<span style="color:#2365d8">FLOW</span><small style="color:#6c7a90">SECURE STAFF SIGN IN</small></div><h2>Sign in to your gate station</h2><p class="muted">Only staff accounts authorized by the hostel administrator can access records.</p><div class="formgrid" style="grid-template-columns:1fr"><div class="field"><label>Email address</label><input id="authEmail" type="email" autocomplete="username" placeholder="staff@hostel.edu"></div><div class="field"><label>Password</label><input id="authPassword" type="password" autocomplete="current-password" placeholder="Password"></div></div><div id="authError" class="notice hidden"></div><button class="btn primary" style="width:100%;margin-top:16px" onclick="signInStaff()">Sign in securely</button>
-<button class="btn" style="width:100%;margin-top:9px;border:1px solid #2365d8;color:#2365d8" onclick="enterPresentationDemo()">▶ Enter presentation demo</button>
-<p class="smallnote" style="text-align:center;margin-top:6px">Uses clearly marked sample data. No Firebase records are changed.</p><p class="smallnote" style="margin-top:14px">Staff accounts are created by the Firebase project administrator. Public registration is disabled.</p></div></div><div class="app" id="appShell"><aside><div class="brand">⌂ GATE<span style="color:#75aaff">FLOW</span><small>HOSTEL ENTRY MANAGEMENT</small></div>
+<div id="authScreen" style="display:none" aria-hidden="true"></div><div class="app" id="appShell"><aside><div class="brand">⌂ GATE<span style="color:#75aaff">FLOW</span><small>HOSTEL ENTRY MANAGEMENT</small></div>
 <div class="navgroup"><div class="navlabel">OPERATIONS</div><button class="navbtn active" data-page="dashboard">▦ Dashboard</button><button class="navbtn" data-page="gate">⇥ Gate desk</button><button class="navbtn" data-page="biometric">◎ Biometric terminal</button><button class="navbtn" data-page="visitors">♙ Visitors</button><button class="navbtn" data-page="residents">⌂ Residents</button><button class="navbtn" data-page="logs">▤ Entry register</button></div>
 <div class="navgroup"><div class="navlabel">ADMINISTRATION</div><button class="navbtn" data-page="rules">⌘ Entry rules</button><button class="navbtn" data-page="settings">⚙ Settings & backup</button></div>
 <div class="sidefoot">GateFlow · Logic-based entry control<br>Single-station demonstration build</div></aside>
-<div class="main"><header class="topbar"><div class="crumb" id="crumb">Dashboard</div><div class="topright"><button class="btn small" onclick="signOutStaff()">Sign out</button><span class="live"><i class="dot"></i> Gate station ready</span><span id="clock"></span></div></header><main class="content" id="content"></main></div></div>
+<div class="main"><header class="topbar"><div class="crumb" id="crumb">Dashboard</div><div class="topright"><button class="btn small" onclick="signOutStaff()">Reset demo</button><span class="live"><i class="dot"></i> Gate station ready</span><span id="clock"></span></div></header><main class="content" id="content"></main></div></div>
 <div id="modalroot"></div><div id="toastroot"></div>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
@@ -242,7 +240,7 @@ function enterPresentationDemo(){
 }
 
 async function signInStaff(){let email=document.getElementById('authEmail').value.trim(),password=document.getElementById('authPassword').value;if(!email||!password){showAuth('Enter your email and password.');return}try{await auth.signInWithEmailAndPassword(email,password)}catch(e){showAuth(authMessage(e.code))}}
-async function signOutStaff(){if(demoMode){demoMode=false;staffProfile=null;staffRole='gate';showAuth('Presentation demo ended.');return}if(unsubscribeCloud)unsubscribeCloud();cloudReady=false;await auth.signOut();showAuth()}
+async function signOutStaff(){if(demoMode){enterPresentationDemo();toast('Demo data reset.');return}if(unsubscribeCloud)unsubscribeCloud();cloudReady=false;await auth.signOut();enterPresentationDemo()}
 function authMessage(code){return ({'auth/invalid-email':'Enter a valid email address.','auth/user-not-found':'Staff account not found. Ask the administrator to create it.','auth/wrong-password':'Incorrect password.','auth/invalid-credential':'Incorrect email or password.','auth/too-many-requests':'Too many attempts. Try again later.','auth/network-request-failed':'Network error. Check your connection.'})[code]||'Sign-in failed. Check your credentials and Firebase Authentication settings.'}
 auth.onAuthStateChanged(async user=>{
  // A Firebase auth callback can arrive after the user has entered the local presentation demo.
@@ -286,5 +284,8 @@ auth.onAuthStateChanged(async user=>{
   if(!cs.exists)await syncCloud();
  }catch(e){if(demoMode)return;cloudReady=false;await auth.signOut();if(!demoMode)showAuth('Firebase setup incomplete or access denied: '+e.message)}
 });
+
+// Public presentation build: start directly in local demo mode. No login or Firebase staff session required.
+enterPresentationDemo();
 
 </script></body></html>
