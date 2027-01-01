@@ -9,38 +9,31 @@ service cloud.firestore {
         && get(staffPath(request.auth.uid)).data.active == true;
     }
     function role() { return get(staffPath(request.auth.uid)).data.role; }
-    function adminOrWarden() { return activeStaff() && role() in ['admin', 'warden']; }
-    function admin() { return activeStaff() && role() == 'admin'; }
+    function isAdminOrWarden() { return activeStaff() && role() in ['admin', 'warden']; }
+    function isAdmin() { return activeStaff() && role() == 'admin'; }
 
+    // Staff profiles are provisioned out-of-band in Firebase Console/Admin SDK.
     match /staff/{uid} {
       allow get: if signedIn() && request.auth.uid == uid;
       allow list, create, update, delete: if false;
     }
 
-    // Read-only compatibility source for the one-time migration from the prototype.
-    match /hostelSystem/{documentId} {
-      allow read: if activeStaff() && documentId == 'main';
-      allow write: if false;
-    }
-
+    // Resident and visitor records: gate staff can read; elevated staff can manage.
     match /residents/{id} {
       allow read: if activeStaff();
-      allow create, delete: if adminOrWarden();
-      allow update: if adminOrWarden()
-        || (activeStaff()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['inside']));
+      allow create, update: if isAdminOrWarden();
+      allow delete: if isAdmin();
     }
-
     match /visitors/{id} {
       allow read: if activeStaff();
       allow create: if activeStaff();
-      allow update: if adminOrWarden()
-        || (activeStaff()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['inside']));
-      allow delete: if adminOrWarden();
+      allow update: if activeStaff()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['approval','inside','banned','name','identity','phone','hostId','purpose','visitDate']);
+      allow delete: if isAdminOrWarden();
     }
 
-    // Append-only event history. The authenticated operator must be recorded.
+    // Gate events are append-only. No staff can rewrite or erase an audit event.
     match /gateEvents/{eventId} {
       allow read: if activeStaff();
       allow create: if activeStaff()
@@ -50,8 +43,8 @@ service cloud.firestore {
 
     match /hostelConfig/{documentId} {
       allow read: if activeStaff() && documentId == 'main';
-      allow create, update: if adminOrWarden() && documentId == 'main';
-      allow delete: if admin() && documentId == 'main';
+      allow create, update: if isAdminOrWarden() && documentId == 'main';
+      allow delete: if isAdmin() && documentId == 'main';
     }
 
     match /{document=**} { allow read, write: if false; }
