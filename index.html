@@ -135,7 +135,7 @@ auth.onAuthStateChanged(async user=>{
   const [rs2,vs2,es2,cs2]=await Promise.all([cloud.collection('residents').get(),cloud.collection('visitors').get(),cloud.collection('gateEvents').orderBy('time','desc').limit(500).get(),cloud.collection('hostelConfig').doc('main').get()]);
   const residentRows=rs2.docs.map(d=>d.data()),visitorRows=vs2.docs.map(d=>d.data()),eventRows=es2.docs.map(d=>d.data()).reverse();
   db={settings:cs2.exists?cs2.data():cloneData(defaults.settings),residents:residentRows,visitors:visitorRows,logs:eventRows,nextLog:eventRows.length+1};
-  cloudBaseline={residents:cloneData(db.residents),visitors:cloneData(db.visitors),logs:cloneData(db.logs),settings:JSON.stringify(db.settings)};
+  cloudBaseline={residents:cloneData(db.residents),visitors:cloneData(db.visitors),logs:cloneData(db.logs),settings:cs2.exists?JSON.stringify(db.settings):null};
   localStorage.setItem(STORE,JSON.stringify(db));cloudReady=true;
   document.getElementById('authScreen').style.display='none';document.getElementById('appShell').style.display='grid';
   document.querySelectorAll('.navbtn').forEach(b=>{if(staffRole==='gate'&&['residents','visitors','settings'].includes(b.dataset.page))b.style.display='none'});
