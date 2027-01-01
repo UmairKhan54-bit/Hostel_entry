@@ -46,3 +46,28 @@ Dataset: [UCI Occupancy Detection (ID 357)](https://archive.ics.uci.edu/dataset/
 - `tests/` — automated logic tests.
 - `docs/PROJECT_REPORT.md` — academic report.
 - `.github/workflows/pages.yml` — CI tests and GitHub Pages deployment.
+
+
+## Firebase backend connection (project: hostel-18fa6)
+
+The frontend is configured to use the supplied Firebase Web App. Firebase Authentication protects the gate station; Cloud Firestore stores the shared hostel dataset so authorized gate and warden devices can see the same records.
+
+### One-time Firebase Console setup
+1. Open Firebase Console: https://console.firebase.google.com/project/hostel-18fa6
+2. In **Authentication → Sign-in method**, enable **Email/Password**.
+3. In **Authentication → Settings → Authorized domains**, add `umairkhan54-bit.github.io` (and `localhost` only for local development).
+4. Open **Firestore Database → Create database**. Choose a region appropriate for your deployment and start in production mode.
+5. Open **Firestore Database → Rules**, paste the contents of `firestore.rules`, and publish.
+6. In **Authentication → Users**, add staff accounts yourself. Do not enable public sign-up.
+7. For each staff user, copy the Firebase Authentication **UID**. In Firestore create a collection named `staff`, then a document whose document ID is exactly that UID, with fields:
+   - `active` (boolean): `true`
+   - `role` (string): `admin`, `warden`, or `gate`
+   - `displayName` (string): staff member's name
+8. Reload the deployed application and sign in using the staff email/password. The first authorized staff session seeds `hostelSystem/main` with the starter records if it does not exist. Subsequent authorized sessions load and sync the shared record.
+
+### Security notes
+- The web config's API key identifies the Firebase project; it is not a server secret. Firestore rules and Firebase Authentication enforce access.
+- Keep Firestore in production mode and publish `firestore.rules`. Never use public read/write rules.
+- The current MVP stores the application dataset in one Firestore document (`hostelSystem/main`). This is suitable only for a small prototype; production use should normalize residents, visitors and immutable gate events into separate documents/collections, use server-side transactions/functions, role-based authorization, and append-only audit records.
+- Do not store scans/photos of identity documents or other highly sensitive personal data in this MVP.
+- Firebase Analytics is not required for the gate system and is intentionally not initialized.
