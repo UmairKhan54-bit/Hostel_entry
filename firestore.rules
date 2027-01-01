@@ -1,0 +1,31 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function activeStaff() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/staff/$(request.auth.uid))
+        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.active == true;
+    }
+
+    // Staff records are provisioned by the administrator in Firebase Console.
+    // A signed-in user may read only their own authorization record.
+    match /staff/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create, update, delete: if false;
+    }
+
+    // Shared gate-station data: only active staff may access it.
+    match /hostelSystem/{documentId} {
+      allow read, write: if activeStaff() && documentId == 'main';
+    }
+
+    // Deny all unspecified access.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
