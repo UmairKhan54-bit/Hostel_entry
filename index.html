@@ -120,8 +120,11 @@ auth.onAuthStateChanged(async user=>{
  if(!user){cloudReady=false;cloudUnsubs.forEach(fn=>fn());cloudUnsubs=[];showAuth();return}
  try{
   const staffSnap=await cloud.collection('staff').doc(user.uid).get();
-  if(!staffSnap.exists||staffSnap.data().active!==true||!['admin','warden','gate'].includes(staffSnap.data().role)){await auth.signOut();showAuth('Account not authorized. Ask the administrator to provision an active staff record.');return}
-  staffProfile=staffSnap.data();staffRole=staffProfile.role;
+  if(!staffSnap.exists){await auth.signOut();showAuth('No staff document found for this signed-in account. In Firestore, create staff/'+user.uid+' (the document ID must exactly match this UID).');return}
+  const staffData=staffSnap.data()||{};
+  if(staffData.active!==true){await auth.signOut();showAuth('Staff profile found, but active is not Boolean true. Set active = true (Boolean) in staff/'+user.uid+'.');return}
+  if(!['admin','warden','gate'].includes(staffData.role)){await auth.signOut();showAuth('Staff profile found, but role is invalid: '+String(staffData.role)+'. Set role to exactly admin, warden, or gate (String).');return}
+  staffProfile=staffData;staffRole=staffProfile.role;
   const [rs,vs,es,cs,legacy]=await Promise.all([cloud.collection('residents').get(),cloud.collection('visitors').get(),cloud.collection('gateEvents').orderBy('time','desc').limit(500).get(),cloud.collection('hostelConfig').doc('main').get(),appDataRef.get()]);
   // One-time compatibility migration from the earlier single-document prototype.
   if(!rs.size&&!vs.size&&!es.size&&!cs.exists&&legacy.exists){
