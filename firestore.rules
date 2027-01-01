@@ -17,7 +17,7 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
-    // Legacy document is readable only by active staff for the one-time migration.
+    // Read-only source for one-time migration from the original prototype.
     match /hostelSystem/{documentId} {
       allow read: if activeStaff() && documentId == 'main';
       allow write: if false;
@@ -38,6 +38,7 @@ service cloud.firestore {
       allow delete: if adminOrWarden();
     }
 
+    // Gate events cannot be edited or deleted after creation.
     match /gateEvents/{eventId} {
       allow read: if activeStaff();
       allow create: if activeStaff()
