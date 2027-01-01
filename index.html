@@ -245,6 +245,9 @@ async function signInStaff(){let email=document.getElementById('authEmail').valu
 async function signOutStaff(){if(demoMode){demoMode=false;staffProfile=null;staffRole='gate';showAuth('Presentation demo ended.');return}if(unsubscribeCloud)unsubscribeCloud();cloudReady=false;await auth.signOut();showAuth()}
 function authMessage(code){return ({'auth/invalid-email':'Enter a valid email address.','auth/user-not-found':'Staff account not found. Ask the administrator to create it.','auth/wrong-password':'Incorrect password.','auth/invalid-credential':'Incorrect email or password.','auth/too-many-requests':'Too many attempts. Try again later.','auth/network-request-failed':'Network error. Check your connection.'})[code]||'Sign-in failed. Check your credentials and Firebase Authentication settings.'}
 auth.onAuthStateChanged(async user=>{
+ // A Firebase auth callback can arrive after the user has entered the local presentation demo.
+ // Never let background auth/sync callbacks replace the demo screen or its sample data.
+ if(demoMode)return;
  if(!user){cloudReady=false;cloudUnsubs.forEach(fn=>fn());cloudUnsubs=[];showAuth();return}
  try{
   const staffSnap=await cloud.collection('staff').doc(user.uid).get();
@@ -254,6 +257,7 @@ auth.onAuthStateChanged(async user=>{
   if(!['admin','warden','gate'].includes(staffData.role)){await auth.signOut();showAuth('Staff profile found, but role is invalid: '+String(staffData.role)+'. Set role to exactly admin, warden, or gate (String).');return}
   staffProfile=staffData;staffRole=staffProfile.role;
   const [rs,vs,es,cs,legacy]=await Promise.all([cloud.collection('residents').get(),cloud.collection('visitors').get(),cloud.collection('gateEvents').orderBy('time','desc').limit(500).get(),cloud.collection('hostelConfig').doc('main').get(),appDataRef.get()]);
+  if(demoMode)return;
   // One-time compatibility migration from the earlier single-document prototype.
   if(!rs.size&&!vs.size&&!es.size&&!cs.exists&&legacy.exists){
    if(!['admin','warden'].includes(staffRole))throw Error('Initial data migration must be run by an administrator or warden.');
@@ -265,6 +269,7 @@ auth.onAuthStateChanged(async user=>{
    for(let i=0;i<ops.length;i+=400){const batch=cloud.batch();ops.slice(i,i+400).forEach(op=>batch.set(op.ref,op.data));await batch.commit()}
   }
   const [rs2,vs2,es2,cs2]=await Promise.all([cloud.collection('residents').get(),cloud.collection('visitors').get(),cloud.collection('gateEvents').orderBy('time','desc').limit(500).get(),cloud.collection('hostelConfig').doc('main').get()]);
+  if(demoMode)return;
   const residentRows=rs2.docs.map(d=>d.data()),visitorRows=vs2.docs.map(d=>d.data()),eventRows=es2.docs.map(d=>d.data()).reverse();
   db={settings:cs2.exists?cs2.data():cloneData(defaults.settings),residents:residentRows,visitors:visitorRows,logs:eventRows,nextLog:eventRows.length+1};
   cloudBaseline={residents:cloneData(db.residents),visitors:cloneData(db.visitors),logs:cloneData(db.logs),settings:cs2.exists?JSON.stringify(db.settings):null};
@@ -279,7 +284,7 @@ auth.onAuthStateChanged(async user=>{
   const offCfg=cloud.collection('hostelConfig').doc('main').onSnapshot(s=>{if(s.exists){db.settings=s.data();cloudBaseline.settings=JSON.stringify(db.settings);if(window.currentPage)page(window.currentPage)}});
   cloudUnsubs.push(offCfg);
   if(!cs.exists)await syncCloud();
- }catch(e){cloudReady=false;await auth.signOut();showAuth('Firebase setup incomplete or access denied: '+e.message)}
+ }catch(e){if(demoMode)return;cloudReady=false;await auth.signOut();if(!demoMode)showAuth('Firebase setup incomplete or access denied: '+e.message)}
 });
 
 </script></body></html>
