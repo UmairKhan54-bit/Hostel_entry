@@ -77,25 +77,8 @@
 <div class="navgroup"><div class="navlabel">OPERATIONS</div><button class="navbtn active" data-page="dashboard">▦ Dashboard</button><button class="navbtn" data-page="gate">⇥ Gate desk</button><button class="navbtn" data-page="biometric">◎ Biometric terminal</button><button class="navbtn" data-page="visitors">♙ Visitors</button><button class="navbtn" data-page="residents">⌂ Residents</button><button class="navbtn" data-page="logs">▤ Entry register</button></div>
 <div class="navgroup"><div class="navlabel">ADMINISTRATION</div><button class="navbtn" data-page="rules">⌘ Entry rules</button><button class="navbtn" data-page="settings">⚙ Settings & backup</button></div>
 <div class="sidefoot">GateFlow · Logic-based entry control<br>Single-station demonstration build</div></aside>
-<div class="main"><header class="topbar"><div class="crumb" id="crumb">Dashboard</div><div class="topright"><button class="btn small" onclick="signOutStaff()">Reset demo</button><span class="live"><i class="dot"></i> Gate station ready</span><span id="clock"></span></div></header><main class="content" id="content"></main></div></div>
+<div class="main"><header class="topbar"><div class="crumb" id="crumb">Dashboard</div><div class="topright"><button class="btn small" onclick="signOutStaff()">Reset demo data</button><span class="live"><i class="dot"></i> Gate station ready</span><span id="clock"></span></div></header><main class="content" id="content"></main></div></div>
 <div id="modalroot"></div><div id="toastroot"></div>
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script>
-const firebaseConfig = {
-  apiKey: "AIzaSyDkCg0Ur54QmYY6ywNFLDazjz08Zjnpf60",
-  authDomain: "hostel-18fa6.firebaseapp.com",
-  projectId: "hostel-18fa6",
-  storageBucket: "hostel-18fa6.firebasestorage.app",
-  messagingSenderId: "458161651533",
-  appId: "1:458161651533:web:27ebcca8cdad66548a8104",
-  measurementId: "G-08G8FYETHS"
-};
-firebase.initializeApp(firebaseConfig);
-const auth = firebase.auth();
-const cloud = firebase.firestore();
-const appDataRef = cloud.collection('hostelSystem').doc('main');
-let cloudReady = false, unsubscribeCloud = null, saveTimer = null;
-
 const STORE='gateflow_hostel_v1';
 const defaults={
  settings:{hostelName:'North Campus Hostel',visStart:'08:00',visEnd:'21:00',curfew:'22:00',crowdLimit:1000},
@@ -103,7 +86,11 @@ const defaults={
 };
 let db=load();
 function load(){try{let d=JSON.parse(localStorage.getItem(STORE));if(d&&d.residents&&d.visitors&&d.logs)return d}catch(e){}return structuredClone(defaults)}
-let staffProfile=null, staffRole='gate', cloudBaseline=null, cloudUnsubs=[], demoMode=false;
+let staffProfile=null, staffRole='admin', cloudBaseline=null, cloudUnsubs=[], demoMode=true;
+// Public presentation build: local-only mode. No Firebase SDK, authentication, or cloud writes.
+const auth={currentUser:null,signOut:async()=>{}};
+const cloud=null;
+const appDataRef=null;
 const cloudCollections={residents:'residents',visitors:'visitors',logs:'gateEvents'};
 function cloneData(x){return JSON.parse(JSON.stringify(x))}
 function save(){localStorage.setItem(STORE,JSON.stringify(db));if(auth.currentUser&&cloudReady){clearTimeout(saveTimer);saveTimer=setTimeout(()=>syncCloud().catch(e=>toast('Cloud save failed: '+e.message)),500)}}
@@ -239,53 +226,12 @@ function enterPresentationDemo(){
  page('dashboard');toast('Presentation demo loaded. Sample data only.');
 }
 
-async function signInStaff(){let email=document.getElementById('authEmail').value.trim(),password=document.getElementById('authPassword').value;if(!email||!password){showAuth('Enter your email and password.');return}try{await auth.signInWithEmailAndPassword(email,password)}catch(e){showAuth(authMessage(e.code))}}
-async function signOutStaff(){if(demoMode){enterPresentationDemo();toast('Demo data reset.');return}if(unsubscribeCloud)unsubscribeCloud();cloudReady=false;await auth.signOut();enterPresentationDemo()}
-function authMessage(code){return ({'auth/invalid-email':'Enter a valid email address.','auth/user-not-found':'Staff account not found. Ask the administrator to create it.','auth/wrong-password':'Incorrect password.','auth/invalid-credential':'Incorrect email or password.','auth/too-many-requests':'Too many attempts. Try again later.','auth/network-request-failed':'Network error. Check your connection.'})[code]||'Sign-in failed. Check your credentials and Firebase Authentication settings.'}
-auth.onAuthStateChanged(async user=>{
- // A Firebase auth callback can arrive after the user has entered the local presentation demo.
- // Never let background auth/sync callbacks replace the demo screen or its sample data.
- if(demoMode)return;
- if(!user){cloudReady=false;cloudUnsubs.forEach(fn=>fn());cloudUnsubs=[];showAuth();return}
- try{
-  const staffSnap=await cloud.collection('staff').doc(user.uid).get();
-  if(!staffSnap.exists){await auth.signOut();showAuth('No staff document found for this signed-in account. In Firestore, create staff/'+user.uid+' (the document ID must exactly match this UID).');return}
-  const staffData=staffSnap.data()||{};
-  if(staffData.active!==true){await auth.signOut();showAuth('Staff profile found, but active is not Boolean true. Set active = true (Boolean) in staff/'+user.uid+'.');return}
-  if(!['admin','warden','gate'].includes(staffData.role)){await auth.signOut();showAuth('Staff profile found, but role is invalid: '+String(staffData.role)+'. Set role to exactly admin, warden, or gate (String).');return}
-  staffProfile=staffData;staffRole=staffProfile.role;
-  const [rs,vs,es,cs,legacy]=await Promise.all([cloud.collection('residents').get(),cloud.collection('visitors').get(),cloud.collection('gateEvents').orderBy('time','desc').limit(500).get(),cloud.collection('hostelConfig').doc('main').get(),appDataRef.get()]);
-  if(demoMode)return;
-  // One-time compatibility migration from the earlier single-document prototype.
-  if(!rs.size&&!vs.size&&!es.size&&!cs.exists&&legacy.exists){
-   if(!['admin','warden'].includes(staffRole))throw Error('Initial data migration must be run by an administrator or warden.');
-   const old=legacy.data(),ops=[];
-   (old.residents||[]).forEach(x=>ops.push({ref:cloud.collection('residents').doc(x.id),data:x}));
-   (old.visitors||[]).forEach(x=>ops.push({ref:cloud.collection('visitors').doc(x.id),data:x}));
-   (old.logs||[]).forEach(x=>ops.push({ref:cloud.collection('gateEvents').doc(x.id),data:{...x,operator:x.operator||'Legacy record',operatorUid:user.uid,migrated:true,migratedByUid:user.uid,originalOperator:x.operator||'Unknown'}}));
-   if(old.settings)ops.push({ref:cloud.collection('hostelConfig').doc('main'),data:old.settings});
-   for(let i=0;i<ops.length;i+=400){const batch=cloud.batch();ops.slice(i,i+400).forEach(op=>batch.set(op.ref,op.data));await batch.commit()}
-  }
-  const [rs2,vs2,es2,cs2]=await Promise.all([cloud.collection('residents').get(),cloud.collection('visitors').get(),cloud.collection('gateEvents').orderBy('time','desc').limit(500).get(),cloud.collection('hostelConfig').doc('main').get()]);
-  if(demoMode)return;
-  const residentRows=rs2.docs.map(d=>d.data()),visitorRows=vs2.docs.map(d=>d.data()),eventRows=es2.docs.map(d=>d.data()).reverse();
-  db={settings:cs2.exists?cs2.data():cloneData(defaults.settings),residents:residentRows,visitors:visitorRows,logs:eventRows,nextLog:eventRows.length+1};
-  cloudBaseline={residents:cloneData(db.residents),visitors:cloneData(db.visitors),logs:cloneData(db.logs),settings:cs2.exists?JSON.stringify(db.settings):null};
-  localStorage.setItem(STORE,JSON.stringify(db));cloudReady=true;
-  document.getElementById('authScreen').style.display='none';document.getElementById('appShell').style.display='grid';
-  document.querySelectorAll('.navbtn').forEach(b=>{if(staffRole==='gate'&&['residents','visitors','settings'].includes(b.dataset.page))b.style.display='none'});
-  page('dashboard');
-  const listen=(collection,apply)=>{const source=collection==='gateEvents'?cloud.collection(collection).orderBy('time','desc').limit(500):cloud.collection(collection);const off=source.onSnapshot(s=>{if(!cloudReady)return;apply(s);cloudBaseline=cloudBaseline||{residents:[],visitors:[],logs:[],settings:JSON.stringify(db.settings)};if(window.currentPage)page(window.currentPage)},e=>toast('Live sync error: '+e.message));cloudUnsubs.push(off)};
-  listen('residents',s=>{db.residents=s.docs.map(d=>d.data());cloudBaseline.residents=cloneData(db.residents)});
-  listen('visitors',s=>{db.visitors=s.docs.map(d=>d.data());cloudBaseline.visitors=cloneData(db.visitors)});
-  listen('gateEvents',s=>{db.logs=s.docs.map(d=>d.data()).sort((a,b)=>a.time.localeCompare(b.time)).slice(-500);cloudBaseline.logs=cloneData(db.logs)});
-  const offCfg=cloud.collection('hostelConfig').doc('main').onSnapshot(s=>{if(s.exists){db.settings=s.data();cloudBaseline.settings=JSON.stringify(db.settings);if(window.currentPage)page(window.currentPage)}});
-  cloudUnsubs.push(offCfg);
-  if(!cs.exists)await syncCloud();
- }catch(e){if(demoMode)return;cloudReady=false;await auth.signOut();if(!demoMode)showAuth('Firebase setup incomplete or access denied: '+e.message)}
-});
+function signOutStaff(){enterPresentationDemo();toast('Demo data reset.');}
 
-// Public presentation build: start directly in local demo mode. No login or Firebase staff session required.
-enterPresentationDemo();
+// Start the app directly. If rendering fails, show a visible diagnostic instead of a blank/old screen.
+try{enterPresentationDemo()}catch(error){
+ const shell=document.getElementById('appShell');if(shell)shell.style.display='grid';
+ const content=document.getElementById('content');if(content)content.innerHTML='<section class="panel"><h2>GateFlow could not start</h2><p>The presentation interface encountered an error.</p><pre style="white-space:pre-wrap">'+String(error&&error.message||error)+'</pre><button class="btn primary" onclick="location.reload()">Reload application</button></section>';
+}
 
 </script></body></html>
